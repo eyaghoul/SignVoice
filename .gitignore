@@ -1,0 +1,86 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# PyCharm
+.idea/
+
+# VS Code
+.vscode/
+
+# Data files
+data/raw/videos/*.mp4
+data/raw/videos/*.mov
+data/raw/videos/*.avi
+data/raw/**/*.mp4
+data/raw/**/*.mov
+data/raw/**/*.avi
+data/raw/**/*.mkv
+data/raw/**/*.webm
+data/raw/kaggle/videos/
+data/raw/kaggle/**/videos/
+data/processed/landmarks/*.npy
+
+# Generated model files
+models/*.pth
+models/*.pth.bak
+models/*.task
+!models/.gitkeep
+
+# Keep the MediaPipe model instructions
+!models/README.md
+
+# Results
+results/*.png
+results/*.json
+
+# Exports
+exports/*.txt
+exports/*.srt
+exports/*.mp4
+
+# Temporary files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+coverage/
+.coverage
+htmlcov/
+
+# System files
+.pytest_cache/
+*.pyc
