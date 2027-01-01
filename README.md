@@ -158,16 +158,4 @@ python src/evaluate.py --video path/to/clip.mp4
 python src/evaluate.py --all-splits
 ```
 
----
 
-## What is not committed to this repository
-
-The following are excluded via `.gitignore` and must be obtained separately:
-
-| Path | How to obtain |
-|---|---|
-| `models/best_model.pth` | Run `python src/train.py` |
-| `models/holistic_landmarker.task` | Download from MediaPipe (link above) |
-| `data/processed/landmarks/*.npy` | Run extract scripts after downloading data |
-| `data/raw/google_asl/train_landmark_files/` | Run `python src/download_google_asl.py` |
-| `data/raw/videos/` | Record with `python src/record_signs.py` |
