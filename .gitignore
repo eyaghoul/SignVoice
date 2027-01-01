@@ -1,89 +1,60 @@
-# Python
+# ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
 .Python
-env/
+*.egg-info/
+*.egg
+.pytest_cache/
+
+# ── Virtual environment ───────────────────────────────────────────────────────
 venv/
+env/
 .venv/
 ENV/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
 
-# Environment and secrets
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.code-workspace
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+
+# ── Secrets / credentials ─────────────────────────────────────────────────────
 .env
 .env.*
-!.env.example
 *.key
 *.pem
-*.pfx
+kaggle.json
 
-# Jupyter Notebook
-.ipynb_checkpoints
+# ── Raw video recordings (large, personal) ───────────────────────────────────
+data/raw/videos/
 
-# PyCharm
-.idea/
-
-# VS Code
-.vscode/
-
-# Data files
-data/raw/videos/*.mp4
-data/raw/videos/*.mov
-data/raw/videos/*.avi
-data/raw/**/*.mp4
-data/raw/**/*.mov
-data/raw/**/*.avi
-data/raw/**/*.mkv
-data/raw/**/*.webm
-data/raw/kaggle/videos/
-data/raw/kaggle/**/videos/
-data/raw/google_asl_full/
-data/raw/google_asl/**/*.parquet
+# ── Google ASL parquet files (large, re-downloadable from Kaggle) ────────────
+data/raw/google_asl/train_landmark_files/
+data/raw/google_asl_250/
 *.parquet
-data/processed/landmarks/*.npy
 
-# Generated model files
+# ── Extracted landmark .npy files (large, regeneratable) ─────────────────────
+data/processed/landmarks/
+
+# ── Trained model checkpoint (large binary) ──────────────────────────────────
 models/*.pth
 models/*.pth.bak
+
+# ── MediaPipe model file (download separately) ───────────────────────────────
 models/*.task
-!models/.gitkeep
 
-# Keep the MediaPipe model instructions
-!models/README.md
-
-# Results
+# ── Generated results ────────────────────────────────────────────────────────
 results/*.png
 results/*.json
 
-# Exports
-exports/*.txt
-exports/*.srt
-exports/*.mp4
+# ── Exports ───────────────────────────────────────────────────────────────────
+exports/
 
-# Temporary files
-*.log
-*.tmp
-.DS_Store
-Thumbs.db
-coverage/
-.coverage
-htmlcov/
-
-# System files
-.pytest_cache/
-*.pyc
+# ── Notebooks checkpoints ────────────────────────────────────────────────────
+.ipynb_checkpoints/

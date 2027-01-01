@@ -62,11 +62,11 @@ FEATURE_DIM = 225
 HIDDEN_SIZE = 64
 N_LAYERS = 2
 DROPOUT = 0.5
-BATCH_SIZE = 32
-EPOCHS = 200            # high ceiling — early stopping will end it sooner
+BATCH_SIZE = 16          # smaller batches = less RAM per step
+EPOCHS = 200
 LR = 3e-4
 WEIGHT_DECAY = 2e-3
-EARLY_STOP_PATIENCE = 20  # stop if val acc doesn't improve for 20 epochs
+EARLY_STOP_PATIENCE = 25
 SEED = 42
 
 CLASSES = [
@@ -314,7 +314,7 @@ def main():
     print("Split integrity:  PASSED — no overlap between train/val/test")
 
     # Augment only the training set. Val and test are never augmented.
-    AUG_REPEAT = 5  # more augmentation = less overfitting
+    AUG_REPEAT = 3  # 3× augmentation — good balance of data vs RAM
     train_ds = SignDataset(train_samples * AUG_REPEAT, augment_fn=augment)
     val_ds   = SignDataset(val_samples)    # used only for checkpoint selection
     test_ds  = SignDataset(test_samples)   # never seen during training
@@ -337,7 +337,21 @@ def main():
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Model parameters: {n_params:,}")
 
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.15)  # smoothing helps generalisation
+    # ── class-balanced loss ────────────────────────────────────────────────────
+    # Inverse-frequency weighting: rare classes (help, who) get higher weight,
+    # dominant classes (thankyou, no, sad) get lower weight.
+    # This stops the model from winning by always predicting one class.
+    label_counts = [0] * N_CLASSES
+    for s in train_samples:
+        label_counts[s["label"]] += 1
+    total = sum(label_counts)
+    class_weights = torch.tensor(
+        [total / (N_CLASSES * max(c, 1)) for c in label_counts],
+        dtype=torch.float32
+    ).to(DEVICE)
+    print(f"Class weights (min={class_weights.min():.2f}, max={class_weights.max():.2f})")
+
+    criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=0.1)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR,
                                   weight_decay=WEIGHT_DECAY)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(

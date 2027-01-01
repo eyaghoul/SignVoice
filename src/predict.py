@@ -162,7 +162,9 @@ def predict_video(video_path: str | Path, model, classes: list[str],
             ts     = global_ts_offset + local_frame * step_ms
             result = lm.detect_for_video(img, ts)
             frames_data.append(_result_to_vec(result))
-            annotated.append(_draw_landmarks(frame, result))
+            # Only keep up to 90 annotated frames to limit RAM usage
+            if len(annotated) < 90:
+                annotated.append(_draw_landmarks(frame, result))
             local_frame += 1
 
     cap.release()

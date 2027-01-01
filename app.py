@@ -1,7 +1,18 @@
 """SignVoice — Every sign, spoken."""
 
+import base64
 import os
 import tempfile
+
+# Limit OpenBLAS and PyTorch threads before any numpy/torch import
+# to prevent memory allocation failures on low-RAM machines.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
+
+import base64
+import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -17,50 +28,138 @@ from src.features import prepare_tensor
 from src.predict import predict_video
 from src.sentence import SentenceBuilder
 
-# ── page config ────────────────────────────────────────────────────────────────
-st.set_page_config(page_title="SignVoice", page_icon="🤟", layout="wide")
+# ── page config + logo ─────────────────────────────────────────────────────────
+# Put your image at:  assets/logo.png   (png / jpg / svg all work)
+LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo.png"
+
+# Use the logo as the browser tab icon too (when present)
+if LOGO_PATH.is_file():
+    st.set_page_config(
+        page_title="SignVoice",
+        page_icon=str(LOGO_PATH),
+        layout="wide",
+    )
+else:
+    st.set_page_config(page_title="SignVoice", page_icon=None, layout="wide")
 
 st.markdown("""
 <style>
-    .main, .block-container { background: #0a1628; padding: 2rem; }
+    /* ── base ── */
+    .main, .block-container { background: #F5EFE6; padding: 2rem; }
+    body, .stApp { background: #F5EFE6; }
+
+    /* ── banner ── */
     .signvoice-banner {
-        background: linear-gradient(135deg, #dc2626 0%, #2563eb 100%);
-        padding: 2rem; border-radius: 15px; text-align: center; margin-bottom: 2rem;
+        background: linear-gradient(135deg, #6F4E37 0%, #B87945 100%);
+        padding: 2rem; border-radius: 16px; text-align: center; margin-bottom: 2rem;
+        border: 1px solid #6F4E37;
     }
-    .banner-title {
-        font-size: 3.5rem; font-weight: 800; color: #fbbf24; margin: 0;
-        text-shadow: 3px 3px 6px rgba(0,0,0,.4);
+    .banner-title { display: none; }
+    .banner-tagline {
+        font-size: 1.6rem; color: #FFF9F0; margin-top: .8rem; font-style: italic;
+        font-weight: 500;
     }
-    .banner-tagline { font-size: 1.3rem; color: white; margin-top: .5rem; font-style: italic; }
+    .banner-logo {
+        display: block; margin: 0 auto .5rem auto;
+        height: 160px; width: auto;
+        border-radius: 14px;
+        filter: drop-shadow(0 2px 6px rgba(0,0,0,.25));
+    }
+
+    /* ── step cards ── */
     .step-cards { display: flex; gap: 1rem; margin-bottom: 2rem; }
     .step-card {
-        flex: 1; background: #1e293b; padding: 1.5rem; border-radius: 12px;
-        border: 2px solid #334155; text-align: center;
+        flex: 1; background: #FFF9F0; padding: 1.5rem; border-radius: 12px;
+        border: 1px solid #D8BFA3; text-align: center;
+        box-shadow: 0 2px 6px rgba(111,78,55,.12);
     }
-    .step-number { font-size: 2rem; font-weight: 700; color: #fbbf24; }
-    .step-text { color: #e2e8f0; font-size: .95rem; margin-top: .5rem; }
+    .step-number { font-size: 2rem; font-weight: 700; color: #B87945; }
+    .step-text { color: #6F4E37; font-size: .95rem; margin-top: .5rem; }
+
+    /* ── result card ── */
     .result-card {
-        background: #1e293b; padding: 2rem; border-radius: 15px;
-        border: 3px solid #334155; margin-bottom: 1rem;
+        background: #FFF9F0; padding: 2rem; border-radius: 15px;
+        border: 2px solid #D8BFA3; margin-bottom: 1rem;
+        box-shadow: 0 2px 8px rgba(111,78,55,.10);
     }
-    .result-heading { color: #fbbf24; font-size: 1.3rem; font-weight: 700; text-align: center; margin-bottom: 1rem; }
-    .result-word { font-size: 4.5rem; font-weight: 800; color: white; text-align: center; margin: 1rem 0; }
-    .conf-bar-bg { background: #334155; height: 30px; border-radius: 20px; overflow: hidden; margin: 1rem 0; }
+    .result-heading { color: #B87945; font-size: 1.2rem; font-weight: 700; text-align: center; margin-bottom: 1rem; }
+    .result-word { font-size: 4rem; font-weight: 800; color: #6F4E37; text-align: center; margin: 1rem 0; }
+
+    /* ── confidence bar ── */
+    .conf-bar-bg { background: #D8BFA3; height: 28px; border-radius: 20px; overflow: hidden; margin: 1rem 0; }
     .conf-bar {
-        height: 100%; background: linear-gradient(90deg, #dc2626 0%, #2563eb 100%);
-        display: flex; align-items: center; justify-content: center; color: white; font-weight: 700;
+        height: 100%; background: linear-gradient(90deg, #6F4E37 0%, #B87945 100%);
+        display: flex; align-items: center; justify-content: center;
+        color: #FFF9F0; font-weight: 700; font-size: .9rem;
     }
+
+    /* ── sentence box ── */
     .sentence-box {
-        background: #1e293b; border: 2px solid #2563eb; border-radius: 12px;
-        padding: 1.2rem; margin-top: 1rem; color: white; font-size: 1.2rem; text-align: center;
+        background: #FFF9F0; border: 1px solid #D8BFA3; border-radius: 12px;
+        padding: 1.2rem; margin-top: 1rem; color: #6F4E37;
+        font-size: 1.15rem; text-align: center; font-style: italic;
+        box-shadow: 0 2px 6px rgba(111,78,55,.10);
     }
+
+    /* ── buttons ── */
     .stButton > button {
-        background: #dc2626 !important; color: white !important;
-        border: none !important; font-weight: 600 !important;
+        background: #6F4E37 !important; color: #FFF9F0 !important;
+        border: 1px solid #B87945 !important; font-weight: 600 !important;
+        border-radius: 8px !important;
+        transition: background .2s;
     }
-    [data-testid="stSidebar"] { background-color: #0f172a; }
-    h1, h2, h3, h4, h5, h6 { color: #fbbf24 !important; }
-    #MainMenu, footer { visibility: hidden; }
+    .stButton > button:hover {
+        background: #B87945 !important;
+    }
+
+    /* ── sidebar ── */
+    [data-testid="stSidebar"] {
+        background-color: #FFF9F0 !important;
+        border-right: 1px solid #D8BFA3;
+    }
+
+    /* ── headings & text ── */
+    h1, h2, h3, h4, h5, h6 { color: #6F4E37 !important; }
+    p, li, .stMarkdown { color: #4a3526; }
+    label, .stRadio label, .stCheckbox label { color: #6F4E37 !important; }
+    .stMarkdown strong { color: #6F4E37 !important; }
+
+    /* ── slider ── */
+    .stSlider > div > div > div { background: #B87945 !important; }
+
+    /* ── radio & checkbox ── */
+    .stRadio > div { gap: .5rem; }
+
+    /* ── selectbox ── */
+    .stSelectbox > div > div {
+        background: #FFF9F0 !important;
+        border: 1px solid #D8BFA3 !important;
+        color: #6F4E37 !important;
+    }
+
+    /* ── info / success / warning boxes ── */
+    .stAlert { background: #FFF9F0 !important; border-left-color: #B87945 !important; color: #6F4E37 !important; }
+
+    /* ── progress bar ── */
+    .stProgress > div > div { background: #B87945 !important; }
+
+    /* ── history items ── */
+    .stMarkdown code {
+        background: #D8BFA3 !important; color: #6F4E37 !important;
+    }
+
+    /* ── history chips ── */
+    .history-strip {
+        display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem;
+    }
+    .history-chip {
+        background: #FFF9F0; color: #6F4E37; font-weight: 600;
+        padding: .35rem .9rem; border-radius: 999px;
+        border: 1px solid #D8BFA3; font-size: .95rem;
+    }
+
+    /* ── hide defaults ── */
+    #MainMenu, footer, header { visibility: hidden; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -108,9 +207,28 @@ def export_txt() -> Path:
     return p
 
 
+def gesture_motion(gesture_frames: list) -> float:
+    """Average per-frame hand-landmark movement (0 = perfectly still)."""
+    arr = np.asarray(gesture_frames, dtype=np.float32)
+    if arr.ndim != 2 or arr.shape[0] < 2:
+        return 0.0
+    hands = arr[:, :126]                        # left+right hand coordinates only
+    diffs = np.abs(np.diff(hands, axis=0))      # (frames-1, 126)
+    frame_change = diffs.sum(axis=1)            # total change per frame
+    moving = frame_change[frame_change > 0]     # ignore frames where hands vanished
+    return float(np.mean(diffs.sum(axis=1))) if diffs.size else 0.0
+
+
 def run_prediction(gesture_frames: list) -> dict | None:
-    if len(gesture_frames) < 10:
+    if len(gesture_frames) < 12:   # ~0.4s minimum
         return None
+
+    # Motion gate: a real sign has visible hand movement. Reject near-static
+    # clips so the model isn't forced to guess an attractor class like 'sad'.
+    motion = gesture_motion(gesture_frames)
+    if motion < 0.002:
+        return None  # too still — not a sign, ignore silently
+
     sequence = np.array(gesture_frames, dtype=np.float32)
     tensor = prepare_tensor(sequence, n_frames=30)
     with torch.no_grad():
@@ -120,6 +238,17 @@ def run_prediction(gesture_frames: list) -> dict | None:
     top_idx = np.argsort(probs)[::-1][:3]
     top3 = [(st.session_state.classes[i], float(probs[i])) for i in top_idx]
     word, confidence = top3[0]
+
+    # Margin gate: top guess must clearly beat the runner-up
+    margin = confidence - top3[1][1]
+    if confidence < 0.25 or margin < 0.08:
+        slot = st.session_state.get("result_slot")
+        if slot is not None:
+            slot.markdown(
+                "#### Result\n*Unclear gesture — sign again, a bit slower.*"
+            )
+        return None
+
     return {"word": word, "confidence": confidence, "top3": top3}
 
 
@@ -132,45 +261,72 @@ def record_prediction(pred: dict):
         speak(pred["word"])
 
 
-def show_result(pred: dict, min_conf: float, source: str,
-                mode: str = "Translate", practice_target: str = None):
-    st.markdown(f"""
-    <div class="result-card">
-        <div class="result-heading">DETECTED SIGN</div>
-        <div class="result-word">{pred['word'].upper()}</div>
-    </div>""", unsafe_allow_html=True)
+def refresh_history(sentence_ph, history_ph):
+    """Redraw sentence + history into their placeholders (single-element writes replace)."""
+    if st.session_state.sentence_words:
+        builder = get_sentence_builder()
+        sentence = builder.build(st.session_state.sentence_words)
+        sentence_ph.markdown(
+            f'#### Sentence Builder\n<div class="sentence-box">{sentence}</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        sentence_ph.markdown(
+            '#### Sentence Builder\n*Signs you detect will build a sentence here.*'
+        )
 
+    if st.session_state.history:
+        chips = "".join(
+            f'<span class="history-chip">{h["word"].upper()}</span>'
+            for h in st.session_state.history[-12:]
+        )
+        saved_line = ""
+        if st.session_state.get("saved_msg"):
+            saved_line = f'<p style="color:#6F4E37;">{st.session_state.pop("saved_msg")}</p>'
+        history_ph.markdown(
+            f'#### Session History\n<div class="history-strip">{chips}</div>{saved_line}',
+            unsafe_allow_html=True,
+        )
+    else:
+        history_ph.markdown('#### Session History\n*No signs detected yet.*')
+
+
+def show_result(pred: dict, min_conf: float, source: str, into=None):
+    """Render the result card. If `into` (a placeholder) is given, write a single
+    markdown block into it so previous content is replaced instead of stacked."""
     pct = int(pred["confidence"] * 100)
-    st.markdown(f"""
+
+    top3_lines = ""
+    if pred.get("top3"):
+        rows = "".join(
+            f"<li><b>{w.upper()}</b> — {c:.1%}</li>"
+            for w, c in pred["top3"][:3]
+        )
+        top3_lines = f"<ol>{rows}</ol>"
+
+    hint = SIGN_HINTS.get(pred["word"], "")
+
+    html = f"""
+<div class="result-card">
+    <div class="result-heading">DETECTED SIGN</div>
+    <div class="result-word">{pred['word'].upper()}</div>
     <div class="conf-bar-bg">
         <div class="conf-bar" style="width:{pct}%">{pct}%</div>
-    </div>""", unsafe_allow_html=True)
+    </div>
+    {top3_lines}
+    <p style="color:#6F4E37;">{hint}</p>
+</div>"""
 
-    if pred.get("top3"):
-        st.write("**Top 3 predictions:**")
-        for i, (w, c) in enumerate(pred["top3"][:3], 1):
-            st.write(f"{i}. **{w.upper()}** — {c:.1%}")
+    if into is not None:
+        into.markdown("#### Result\n" + html, unsafe_allow_html=True)
+        return
 
-    hint = SIGN_HINTS.get(pred["word"])
-    if hint:
-        st.caption(f"💡 {hint}")
-
-    if st.button("🔊 Repeat", key="repeat_once"):
-        speak(pred["word"])
-
-    if source == "Camera" and mode == "Practice" and practice_target:
-        if pred["word"] == practice_target:
-            st.success("✅ Well done! Sign recognised correctly.")
-        else:
-            st.warning(f"Expected **{practice_target.upper()}**, got **{pred['word'].upper()}**. Try again!")
-            hint = SIGN_HINTS.get(practice_target)
-            if hint:
-                st.info(f"Hint: {hint}")
+    st.markdown("#### Result\n" + html, unsafe_allow_html=True)
 
 
 # ── load model (once) ──────────────────────────────────────────────────────────
 if not MODEL_PATH.is_file():
-    st.error(f"⚠️ Model not found at `{MODEL_PATH}`. Run `python src/train.py` first.")
+    st.error(f"Model not found at `{MODEL_PATH}`. Run `python src/train.py` first.")
     st.stop()
 
 if "model" not in st.session_state:
@@ -181,9 +337,14 @@ if "model" not in st.session_state:
         st.session_state.classes = classes
 
 # ── banner ─────────────────────────────────────────────────────────────────────
-st.markdown("""
+logo_html = ""
+if LOGO_PATH.is_file():
+    logo_html = '<img class="banner-logo" src="data:image/png;base64,' \
+                + base64.b64encode(LOGO_PATH.read_bytes()).decode() + '">'
+
+st.markdown(f"""
 <div class="signvoice-banner">
-    <div class="banner-title">🤟 SignVoice</div>
+    {logo_html}
     <div class="banner-tagline">Every sign, spoken.</div>
 </div>
 <div class="step-cards">
@@ -203,27 +364,24 @@ st.markdown("""
 
 # ── sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.markdown("### ⚙️ Settings")
+    st.markdown("### Settings")
     source = st.radio("Input source", ["Camera", "Video File"])
 
-    mode = "Translate"
-    practice_target = None
-    if source == "Camera":
-        mode = st.radio("Mode", ["Translate", "Practice"])
-        if mode == "Practice":
-            practice_target = st.selectbox("Sign to practice:", list(CLASSES))
-
     min_confidence = st.slider("Min confidence", 0.0, 1.0, 0.25, 0.05)
-    sound_enabled  = st.checkbox("🔊 Sound", value=st.session_state.sound_enabled)
+    sound_enabled  = st.checkbox("Sound", value=st.session_state.sound_enabled)
     st.session_state.sound_enabled = sound_enabled
 
-    if st.button("🔉 Test Sound"):
+    if st.button("Test Sound"):
         speak("SignVoice ready")
 
-    if st.button("🗑️ Clear history"):
+    if st.button("Clear history"):
         st.session_state.history        = []
         st.session_state.last_prediction = None
         st.session_state.sentence_words  = []
+        st.session_state.saved_msg       = None
+        slot = st.session_state.get("result_slot")
+        if slot is not None:
+            slot.empty()
         st.rerun()
 
     st.markdown("---")
@@ -231,21 +389,50 @@ with st.sidebar:
     st.caption(", ".join(CLASSES))
 
     st.markdown("---")
-    st.markdown("### 📖 Sign Reference")
+    st.markdown("### Sign Reference")
     selected_ref = st.selectbox("Look up a sign:", ["—"] + list(CLASSES), label_visibility="collapsed")
     if selected_ref and selected_ref != "—":
         hint = SIGN_HINTS.get(selected_ref, "No description available.")
         st.info(f"**{selected_ref.upper()}**\n\n{hint}")
 
+# ── SENTENCE BUILDER + HISTORY (live placeholders) ──────────────────────────────
+sentence_ph = st.empty()
+history_ph  = st.empty()
+st.session_state.sentence_ph = sentence_ph
+st.session_state.history_ph  = history_ph
+
+btn_a, btn_b, btn_c = st.columns([2, 1, 1])
+if btn_a.button("🔊 Speak Sentence"):
+    if st.session_state.sentence_words:
+        sentence = get_sentence_builder().build(st.session_state.sentence_words)
+        speak(sentence)
+if btn_b.button("Undo Last Sign"):
+    if st.session_state.sentence_words:
+        st.session_state.sentence_words.pop()
+        sp = st.session_state.get("sentence_ph")
+        hp = st.session_state.get("history_ph")
+        if sp is not None and hp is not None:
+            refresh_history(sp, hp)
+if btn_c.button("Save TXT"):
+    if st.session_state.history:
+        p = export_txt()
+        st.session_state.saved_msg = f"Saved: {p.name}"
+
+refresh_history(sentence_ph, history_ph)
+
 # ── CAMERA MODE ────────────────────────────────────────────────────────────────
 if source == "Camera":
     col1, col2 = st.columns([3, 2])
 
+    with col2:
+        result_slot = st.empty()   # sits INSIDE col2 → replaces in place
+    st.session_state.result_slot = result_slot
+
     with col1:
-        st.markdown("#### 📷 Camera Feed")
+        st.markdown("#### Camera Feed")
         b1, b2 = st.columns(2)
-        start = b1.button("▶️ Start", use_container_width=True)
-        stop  = b2.button("⏹️ Stop",  use_container_width=True)
+        start = b1.button("Start", use_container_width=True)
+        stop  = b2.button("Stop",  use_container_width=True)
 
         if start:
             st.session_state.camera_running = True
@@ -266,9 +453,9 @@ if source == "Camera":
             gesture_frames  = []
             hands_down_count = 0
             is_recording = False
+            cooldown = 0   # frames to ignore right after a prediction
 
-            st.info("✋ Raise hands to begin signing → Lower hands to get prediction")
-
+            st.info("Raise hands to begin signing — lower hands to get the prediction")
             try:
                 while st.session_state.camera_running:
                     ret, frame = cap.read()
@@ -295,7 +482,16 @@ if source == "Camera":
 
                     annotated = cv2.flip(annotated, 1)
 
-                    has_hands = (np.any(vector[:63] != 0) or np.any(vector[63:126] != 0))
+                    # Robust hand detection: require enough non-zero landmarks
+                    # to avoid false triggers from pose/face noise
+                    left_active  = int(np.any(vector[:63].reshape(21, 3) != 0, axis=1).sum())
+                    right_active = int(np.any(vector[63:126].reshape(21, 3) != 0, axis=1).sum())
+                    has_hands = (left_active >= 3 or right_active >= 3)  # at least 3 landmarks detected
+
+                    # Cooldown: ignore everything briefly after a prediction
+                    if cooldown > 0:
+                        cooldown -= 1
+                        has_hands = False
 
                     if has_hands:
                         hands_down_count = 0
@@ -307,22 +503,31 @@ if source == "Camera":
                         if len(gesture_frames) >= 90:
                             is_recording = False
                             pred = run_prediction(gesture_frames)
-                            if pred and pred["confidence"] >= min_confidence:
+                            if pred:
                                 st.session_state.last_prediction = pred
                                 record_prediction(pred)
+                                show_result(pred, min_confidence, source, into=result_slot)
+                                refresh_history(sentence_ph, history_ph)
+                                time.sleep(1.2)
                             gesture_frames = []
+                            cooldown = 45
                     else:
                         if is_recording:
                             hands_down_count += 1
                             gesture_frames.append(vector.copy())
-                            if hands_down_count >= 10:
+                            if hands_down_count >= 8:
                                 is_recording = False
-                                pred = run_prediction(gesture_frames)
-                                if pred and pred["confidence"] >= min_confidence:
-                                    st.session_state.last_prediction = pred
-                                    record_prediction(pred)
+                                if len(gesture_frames) >= 20:
+                                    pred = run_prediction(gesture_frames)
+                                    if pred:
+                                        st.session_state.last_prediction = pred
+                                        record_prediction(pred)
+                                        show_result(pred, min_confidence, source, into=result_slot)
+                                        refresh_history(sentence_ph, history_ph)
+                                        time.sleep(1.2)
                                 gesture_frames   = []
                                 hands_down_count = 0
+                                cooldown = 45
 
                     # Status bar
                     if is_recording:
@@ -360,21 +565,21 @@ if source == "Camera":
                 extractor.close()
             st.success("Camera stopped.")
         else:
-            video_ph.info("Press ▶️ **Start** to open the camera.")
+            video_ph.info("Press **Start** to open the camera.")
 
     with col2:
-        st.markdown("#### 🎯 Result")
         if st.session_state.last_prediction:
             show_result(
                 st.session_state.last_prediction,
-                min_confidence, source, mode, practice_target,
+                min_confidence, source,
+                into=result_slot,
             )
         else:
-            st.info("Sign something to see the prediction here.")
+            result_slot.info("Sign something to see the prediction here.")
 
 # ── VIDEO FILE MODE ────────────────────────────────────────────────────────────
 elif source == "Video File":
-    st.markdown("#### 📁 Upload a Video")
+    st.markdown("#### Upload a Video")
     uploaded = st.file_uploader(
         "Drop a video file here", type=["mp4", "avi", "mov", "mkv"]
     )
@@ -416,48 +621,9 @@ elif source == "Video File":
             record_prediction(pred)
 
             with col2:
-                st.markdown("#### 🎯 Result")
                 show_result(pred, min_confidence, source)
-
+                refresh_history(sentence_ph, history_ph)
         finally:
             if tmp_path and os.path.exists(tmp_path):
                 os.unlink(tmp_path)
 
-# ── SENTENCE BUILDER ───────────────────────────────────────────────────────────
-if st.session_state.sentence_words:
-    st.markdown("---")
-    st.markdown("#### 💬 Sentence Builder")
-
-    col_s1, col_s2, col_s3 = st.columns([4, 1, 1])
-    sentence_builder = get_sentence_builder()
-    sentence = sentence_builder.build(st.session_state.sentence_words)
-
-    with col_s1:
-        signs_display = "  →  ".join(w.upper() for w in st.session_state.sentence_words[-8:])
-        st.markdown(f'<div class="sentence-box">📝 {sentence}</div>', unsafe_allow_html=True)
-        st.caption(f"Signs: {signs_display}")
-
-    with col_s2:
-        if st.button("🔊 Speak"):
-            speak(sentence)
-
-    with col_s3:
-        if st.button("↩️ Undo"):
-            if st.session_state.sentence_words:
-                st.session_state.sentence_words.pop()
-            st.rerun()
-
-# ── HISTORY ────────────────────────────────────────────────────────────────────
-if st.session_state.history:
-    st.markdown("---")
-    st.markdown("#### 📜 Session History")
-
-    col_h1, col_h2 = st.columns([4, 1])
-    with col_h1:
-        for item in reversed(st.session_state.history[-10:]):
-            conf_color = "🟢" if item["confidence"] >= 0.6 else "🟡" if item["confidence"] >= 0.35 else "🔴"
-            st.write(f"{conf_color} `{item['time']}` — **{item['word'].upper()}** ({item['confidence']:.0%})")
-    with col_h2:
-        if st.button("💾 Save"):
-            p = export_txt()
-            st.success(f"Saved: {p.name}")
