@@ -98,11 +98,18 @@ def load_checkpoint(
 
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     classes = list(checkpoint["classes"])
+    n_classes = int(checkpoint.get("n_classes", len(classes)))
+    if classes != list(CLASSES) or n_classes != len(CLASSES):
+        raise RuntimeError(
+            f"Model class mismatch: checkpoint has {n_classes} classes "
+            f"{classes}, but the application expects {len(CLASSES)}: "
+            f"{list(CLASSES)}. Retrain with python src/train.py."
+        )
     model = SignGRU(
         input_size=int(checkpoint["feature_dim"]),
         hidden_size=int(checkpoint["hidden_size"]),
         n_layers=int(checkpoint["n_layers"]),
-        n_classes=int(checkpoint.get("n_classes", len(classes))),
+        n_classes=n_classes,
         dropout=0.0,
     )
     model.load_state_dict(checkpoint["model_state_dict"])

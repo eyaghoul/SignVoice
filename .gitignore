@@ -52,6 +52,9 @@ data/raw/**/*.mkv
 data/raw/**/*.webm
 data/raw/kaggle/videos/
 data/raw/kaggle/**/videos/
+data/raw/google_asl_full/
+data/raw/google_asl/**/*.parquet
+*.parquet
 data/processed/landmarks/*.npy
 
 # Generated model files

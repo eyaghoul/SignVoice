@@ -59,22 +59,20 @@ RESULTS_DIR.mkdir(exist_ok=True)
 # ── hyper-parameters ───────────────────────────────────────────────────────────
 N_FRAMES = 30
 FEATURE_DIM = 225
-HIDDEN_SIZE = 48        # reduced to reduce overfitting (was 64)
-N_LAYERS = 1            # single layer
-DROPOUT = 0.7           # increased for regularization (was 0.5)
-BATCH_SIZE = 8          # smaller batches
-EPOCHS = 150            # reduced to stop before overfitting (was 200)
-LR = 5e-4
-WEIGHT_DECAY = 5e-3     # increased for regularization (was 1e-3)
+HIDDEN_SIZE = 64
+N_LAYERS = 2
+DROPOUT = 0.5
+BATCH_SIZE = 32          # larger batches = faster epochs
+EPOCHS = 120
+LR = 3e-4
+WEIGHT_DECAY = 1e-3
 SEED = 42
 
 CLASSES = [
-    "hello",  "please", "sorry",  "yes",    "no",
-    "help",   "water",  "food",   "mother", "father",
-    "good",   "bad",    "happy",  "sad",    "where",
-    "name",   "like",   "eat",    "time",   "drink",
-    "go",     "what",   "cold",   "walk",   "woman",
-    "dog",    "family", "play",   "why",    "deaf"
+    "hello", "please", "yes", "no", "help",
+    "water", "food", "happy", "sad", "like",
+    "time", "drink", "go", "dog", "mother",
+    "father", "thankyou", "who", "bad",
 ]
 N_CLASSES = len(CLASSES)
 

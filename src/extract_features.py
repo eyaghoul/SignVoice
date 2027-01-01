@@ -35,8 +35,6 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_DIR = ROOT / "data" / "raw" / "videos"
 LANDMARK_DIR = ROOT / "data" / "processed" / "landmarks"
-METADATA_PATH = ROOT / "data" / "processed" / "selected_metadata.json"
-REPORT_PATH = ROOT / "data" / "processed" / "download_report.json"
 INDEX_PATH = ROOT / "data" / "processed" / "features_index.json"
 MODEL_PATH = ROOT / "models" / "holistic_landmarker.task"
 
@@ -162,19 +160,17 @@ def extract_video(
 
 # ── main ───────────────────────────────────────────────────────────────────────
 def main():
-    # Load metadata and download report (WLASL videos)
-    with open(METADATA_PATH, encoding="utf-8") as f:
-        metadata = json.load(f)
-    with open(REPORT_PATH, encoding="utf-8") as f:
-        report = json.load(f)
-
-    downloaded_ids = set(str(v) for v in report["successful"])
-    to_process = [m for m in metadata if str(m["video_id"]) in downloaded_ids]
-
-    # Also pick up self-recorded videos from data/raw/videos/recorded/<sign>/
+    # Load selected words (canonical label mapping)
     with open(ROOT / "data" / "selected_words.json", encoding="utf-8-sig") as f:
         selected_words = json.load(f)
 
+    # Load existing index so we can MERGE rather than overwrite google_ entries
+    existing_index: dict = {}
+    if INDEX_PATH.exists():
+        with open(INDEX_PATH, encoding="utf-8") as f:
+            existing_index = json.load(f)
+
+    to_process = []
     recorded_dir = VIDEO_DIR / "recorded"
     if recorded_dir.exists():
         for sign, label in selected_words.items():
@@ -195,7 +191,12 @@ def main():
     print(f"Videos to process : {len(to_process)}")
     print(f"Output directory  : {LANDMARK_DIR}\n")
 
-    features_index = {}
+    # Start with existing google_ entries (keep them intact)
+    features_index = {
+        k: v for k, v in existing_index.items()
+        if not k.startswith("rec_")
+    }
+
     success = 0
     skipped = 0
     failed = 0
@@ -214,7 +215,7 @@ def main():
                     "word": word, "label": label,
                     "split": split,
                     "file": str(out_path.relative_to(ROOT)).replace("\\", "/"),
-                    "source": "recorded" if vid_id.startswith("rec_") else "wlasl",
+                    "source": "recorded",
                 }
                 skipped += 1
                 global_ts_ms += 60_000   # advance clock even for skipped videos
@@ -248,12 +249,12 @@ def main():
                 "word": word, "label": label,
                 "split": split,
                 "file": str(out_path.relative_to(ROOT)).replace("\\", "/"),
-                "source": "recorded" if vid_id.startswith("rec_") else "wlasl",
+                "source": "recorded",
             }
             success += 1
             print(f"[{i:3}/{len(to_process)}] OK    {vid_id}  ({word})  {seq.shape}")
 
-    # Save index
+    # Save merged index
     with open(INDEX_PATH, "w", encoding="utf-8") as f:
         json.dump(features_index, f, indent=4)
 
