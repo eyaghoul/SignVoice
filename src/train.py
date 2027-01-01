@@ -62,10 +62,11 @@ FEATURE_DIM = 225
 HIDDEN_SIZE = 64
 N_LAYERS = 2
 DROPOUT = 0.5
-BATCH_SIZE = 32          # larger batches = faster epochs
-EPOCHS = 120
+BATCH_SIZE = 32
+EPOCHS = 200            # high ceiling — early stopping will end it sooner
 LR = 3e-4
-WEIGHT_DECAY = 1e-3
+WEIGHT_DECAY = 2e-3
+EARLY_STOP_PATIENCE = 20  # stop if val acc doesn't improve for 20 epochs
 SEED = 42
 
 CLASSES = [
@@ -98,35 +99,35 @@ def augment(seq: np.ndarray) -> np.ndarray:
     x/y/z per point, all zeros when a point was not detected.
     """
     pts = seq.reshape(len(seq), 75, 3).copy()
-    present = np.any(pts != 0, axis=2)          # never alter missing points
+    present = np.any(pts != 0, axis=2)
 
     # 1. Time-warp: random speed changes along the time axis
-    if random.random() < 0.7:  # increased for better generalization (was 0.5)
+    if random.random() < 0.7:
         steps = np.random.uniform(0.5, 1.5, len(pts) - 1)
         pos = np.concatenate([[0.0], np.cumsum(steps)])
         idx = np.round(pos / pos[-1] * (len(pts) - 1)).astype(int)
         pts, present = pts[idx], present[idx]
 
-    # 2. Temporal crop, then stretch back to N_FRAMES
-    if random.random() < 0.6:  # increased for better generalization (was 0.4)
+    # 2. Temporal crop + stretch back to N_FRAMES
+    if random.random() < 0.6:
         crop = random.randint(1, 4)
         idx = np.linspace(crop, len(pts) - 1 - crop, len(pts)).round().astype(int)
         pts, present = pts[idx], present[idx]
 
-    # 3. Horizontal flip: mirror x, swap hands AND left/right pose points
+    # 3. Horizontal flip: mirror x, swap hands + left/right pose
     if random.random() < 0.5:
         pts[..., 0][present] = 1.0 - pts[..., 0][present]
         order = np.array(MIRROR_ORDER)
         pts, present = pts[:, order], present[:, order]
 
-    # 4. Random scale around the image centre
-    if random.random() < 0.4:
-        scale = random.uniform(0.85, 1.15)
+    # 5. Random scale around image centre
+    if random.random() < 0.5:
+        scale = random.uniform(0.80, 1.20)
         pts[present] = (pts[present] - [0.5, 0.5, 0.0]) * scale + [0.5, 0.5, 0.0]
 
-    # 5. Gaussian noise
-    if random.random() < 0.8:  # increased for better generalization (was 0.6)
-        pts[present] += np.random.randn(present.sum(), 3) * random.uniform(0.005, 0.02)
+    # 6. Gaussian noise on detected landmarks
+    if random.random() < 0.8:
+        pts[present] += np.random.randn(present.sum(), 3) * random.uniform(0.005, 0.025)
 
     return pts.reshape(len(pts), -1).astype(np.float32)
 
@@ -313,7 +314,7 @@ def main():
     print("Split integrity:  PASSED — no overlap between train/val/test")
 
     # Augment only the training set. Val and test are never augmented.
-    AUG_REPEAT = 3
+    AUG_REPEAT = 5  # more augmentation = less overfitting
     train_ds = SignDataset(train_samples * AUG_REPEAT, augment_fn=augment)
     val_ds   = SignDataset(val_samples)    # used only for checkpoint selection
     test_ds  = SignDataset(test_samples)   # never seen during training
@@ -336,7 +337,7 @@ def main():
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Model parameters: {n_params:,}")
 
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.15)  # smoothing helps generalisation
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR,
                                   weight_decay=WEIGHT_DECAY)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -348,8 +349,9 @@ def main():
     best_epoch = 0
     train_losses, val_losses = [], []
     train_accs, val_accs = [], []
+    no_improve = 0   # early stopping counter
 
-    print(f"\nTraining for {EPOCHS} epochs...\n")
+    print(f"\nTraining for up to {EPOCHS} epochs (patience={EARLY_STOP_PATIENCE})...\n")
 
     for epoch in range(1, EPOCHS + 1):
         tr_loss, tr_acc = run_epoch(model, train_loader, criterion, optimizer)
@@ -365,6 +367,7 @@ def main():
         if vl_acc > best_val_acc:
             best_val_acc = vl_acc
             best_epoch   = epoch
+            no_improve   = 0
             save_checkpoint(
                 model,
                 MODEL_PATH,
@@ -373,12 +376,18 @@ def main():
                 classes=CLASSES,
                 extra={"train_acc": tr_acc},
             )
+        else:
+            no_improve += 1
 
         if epoch % 10 == 0 or epoch == 1:
             print(f"Epoch {epoch:3d}/{EPOCHS} | "
                   f"Train loss={tr_loss:.3f} acc={tr_acc:.2%} | "
                   f"Val loss={vl_loss:.3f} acc={vl_acc:.2%} | "
                   f"LR={scheduler.get_last_lr()[0]:.2e}")
+
+        if no_improve >= EARLY_STOP_PATIENCE:
+            print(f"\nEarly stopping at epoch {epoch} — no val improvement for {EARLY_STOP_PATIENCE} epochs.")
+            break
 
     print(f"\nVal accuracy of best checkpoint: {best_val_acc:.2%} at epoch {best_epoch}")
 
